@@ -152,8 +152,15 @@ plists of :beg and :end (positions of the old words to replace) and :new."
        (pcase-lambda (`(,i0 ,i1 ,j0 ,j1))
          (cond
           ((and (< i0 i1) (< j0 j1))
-           (list :beg (obeg i0) :end (oend (1- i1))
-                 :new (substring new (nbeg j0) (nend (1- j1)))))
+           (if (and (> i0 0)
+                    (not (equal (substring old (- (oend (1- i0)) start) (- (obeg i0) start))
+                                (substring new (nend (1- j0)) (nbeg j0)))))
+               ;; The space before them changed too, like "and" becoming a
+               ;; new line's "-": take it along.
+               (list :beg (oend (1- i0)) :end (oend (1- i1))
+                     :new (substring new (nend (1- j0)) (nend (1- j1))))
+             (list :beg (obeg i0) :end (oend (1- i1))
+                   :new (substring new (nbeg j0) (nend (1- j1))))))
           ;; Words put in: after the word before them, with the space between.
           ((< j0 j1)
            (if (> i0 0)
