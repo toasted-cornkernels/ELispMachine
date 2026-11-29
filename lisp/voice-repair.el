@@ -4,8 +4,10 @@
 
 ;; Dictation comes out with misheard words, sentences split where you paused,
 ;; and fixes you said out loud ("delete the last sentence", "replace X with Y
-;; everywhere").  `voice-repair' hands the text to the local chat model
-;; (llama-server, set up by LambdaMachine's voice.nix) with instructions you
+;; everywhere").  `voice-repair' hands the text to a local model (the
+;; config's `repair' one, larger than the `chat' one that picks commands, or
+;; else that; llama-server, set up by LambdaMachine's voice.nix) with
+;; instructions you
 ;; speak (or type, with C-u), and shows what it would change as a word diff
 ;; in place: old words struck through, new ones after them, words the model
 ;; wasn't sure of underlined.  Changes in spacing alone are left out, so line
@@ -62,12 +64,16 @@ Change nothing else: keep the speaker's own words and word order, don't
 rephrase, shorten, summarize or add anything, and keep the language. Keep line
 breaks and Org or Markdown markup unless told otherwise. A list you make
 has each item on a line of its own.
+First list every instruction you will carry out: the separate ones, and the
+ones spoken inside the text, which may be in English or in the text's own
+language, exactly as said; then write the text with all of them carried out.
 Also list the words of your text that you aren't sure the speaker said,
 exactly as they appear in it, or none.
 
 Example text: \"I pushed the fix to the main branch. It. Builds now delete the
 last sentence. Replace fix with patch everywhere\"
-Example answer: {\"text\": \"I pushed the patch to the main branch.\", \"unsure\": []}")
+Example answer: {\"instructions\": [\"delete the last sentence\", \"Replace fix with
+patch everywhere\"], \"text\": \"I pushed the patch to the main branch.\", \"unsure\": []}")
 
 (defvar voice-repair--target nil
   "The text the instructions being dictated are for: (BUFFER START END).")
@@ -371,7 +377,8 @@ if it's in this buffer, else of the paragraph at point."
 following INSTRUCTIONS (a string, maybe empty), then review its changes."
   (require 'voice-intent)
   (let* ((llm (voice-intent--llm (voice--config)))
-         (endpoint (or (alist-get 'chat llm)
+         ;; The larger model, where voice.nix runs one for this.
+         (endpoint (or (alist-get 'repair llm) (alist-get 'chat llm)
                        (user-error "Voice: no local model is set up")))
          (old (with-current-buffer buffer
                 (buffer-substring-no-properties start end)))
@@ -385,11 +392,14 @@ following INSTRUCTIONS (a string, maybe empty), then review its changes."
                (format " to \"%s\"" instructions)))
     (voice-intent--ask
      endpoint voice-repair--prompt
-     (concat "Instructions: " (if (string-empty-p instructions) "none" instructions)
-             "\n\nText:\n" old)
-     '((text . ((type . "string")))
+     (concat "Text:\n" old "\n\nInstructions: "
+             (if (string-empty-p instructions) "none" instructions))
+     ;; Naming the instructions before writing the text makes the model
+     ;; carry them out rather than copy the text.
+     '((instructions . ((type . "array") (items . ((type . "string")))))
+       (text . ((type . "string")))
        (unsure . ((type . "array") (items . ((type . "string"))))))
-     (min 3000 (+ 256 (length old)))
+     (min 3000 (+ 320 (length old)))
      (lambda (answer &optional error)
        (delete-overlay overlay)
        (let ((new (voice-repair--unescape (alist-get 'text answer) old))
