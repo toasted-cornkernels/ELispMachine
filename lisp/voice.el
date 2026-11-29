@@ -16,8 +16,15 @@
 ;; language is sticky, and shared with Hammerspoon's global dictation;
 ;; `C-u' before dictating picks another.
 ;;
+;; `voice-mark' ("voice mark") pins where dictation goes, so the cursor is
+;; free meanwhile, to edit or look things up, even in another buffer; the
+;; mark moves along after each dictation.  `voice-clear' ("voice clear")
+;; goes back to dictating at point.
+;;
 ;; `voice-command' listens for a phrase from `voice-commands' instead, and
-;; runs its command.  Anything else goes to local models (voice-intent.el),
+;; runs its command.  While it listens, a window at the bottom lists what can
+;; be said, narrowed as the words come (`voice-command-hints'), the phrase
+;; that would run highlighted.  Anything else goes to local models (voice-intent.el),
 ;; which find the existing command meant; that runs only after asking.  A
 ;; request of several steps ("split the window and open magit", 나누고 …,
 ;; 分割して…) becomes a plan of existing commands, one per step, shown in
@@ -50,6 +57,10 @@
 ;; When dictation stops, the full model's transcript replaces the live text,
 ;; unless that was edited meanwhile (then it's copied), and the whole
 ;; dictation undoes in one step.
+;;
+;; `voice-repair' (voice-repair.el) has the local model clean up dictated
+;; text, following spoken instructions, and shows its changes as a word diff
+;; to accept or reject.
 
 ;;; Code:
 
@@ -80,6 +91,11 @@ with the words not yet settled shown after it in `shadow'; at the end the
 full transcription takes its place, unless it was edited meanwhile."
   :type 'boolean)
 
+(defcustom voice-command-hints t
+  "Whether to list what `voice-command' can run while it listens, narrowed to
+what matches the words heard so far."
+  :type 'boolean)
+
 (defvar voice-language "en"
   "Language to transcribe as: a code from the config's languages, or \"auto\".
 Hammerspoon keeps it, so that its global dictation uses the same one;
@@ -106,7 +122,16 @@ Hammerspoon keeps it, so that its global dictation uses the same one;
                        "split the window horizontally")
     (delete-window "close this window")
     (other-window "switch to the other window")
-    (beginning-of-buffer "go to the top of the file"))
+    (beginning-of-buffer "go to the top of the file")
+    (voice-mark "voice mark" "dictate here")
+    (voice-clear "voice clear" "clear the voice mark")
+    (voice-repair "repair this" "voice repair" "clean this up")
+    (voice-repair-accept-all "accept all" "accept all changes")
+    (voice-repair-reject-all "reject all" "reject all changes")
+    (voice-repair-accept "accept this change" "accept change")
+    (voice-repair-reject "reject this change" "reject change")
+    (voice-repair-next "next change")
+    (voice-repair-previous "previous change"))
   "What `voice-command' runs: entries of (COMMAND PHRASE...).
 Case and punctuation don't matter, and close wordings match too; see
 `voice-command-similarity'."
@@ -154,6 +179,18 @@ exactly, 0 anything."
 (defvar voice--marker nil
   "Where the text of the current dictation goes.")
 
+(defvar voice--mark nil
+  "The voice mark: where dictation goes, wherever the cursor is, or nil.
+See `voice-mark'.")
+
+(defvar voice--mark-overlay nil
+  "Shows `voice--mark' in its buffer.")
+
+(defface voice-mark
+  '((t :inherit warning :weight bold))
+  "How the voice mark shows where dictation goes."
+  :group 'voice)
+
 (defvar voice--handler nil
   "What to do with the transcript: `voice--insert' or `voice--run-command'.")
 
@@ -171,10 +208,16 @@ pending words, :group (a change group, to undo it all in one go), :edited.")
   '(:eval (pcase voice--state
             ('starting (propertize " [mic…]" 'face 'warning))
             ('listening
-             (propertize (format " [%s %s]"
+             (propertize (format " [%s %s%s]"
                                  (if (eq voice--handler #'voice--run-command)
                                      "cmd" "mic")
-                                 voice-language)
+                                 voice-language
+                                 (let ((to (and (eq voice--handler #'voice--dictated)
+                                                voice--marker
+                                                (marker-buffer voice--marker))))
+                                   (if (and to (not (eq to (current-buffer))))
+                                       (format " → %s" (buffer-name to))
+                                     "")))
                          'face 'error))
             ('transcribing (propertize " [mic ✎]" 'face 'success)))))
 (put 'voice--mode-line 'risky-local-variable t)
@@ -218,6 +261,8 @@ The arguments travel as hs's command line arguments, never as code."
 
 (defun voice--set-state (state)
   (setq voice--state state)
+  (unless (memq state '(starting listening))
+    (voice--hide-command-hints))
   (unless (memq 'voice--mode-line global-mode-string)
     (setq global-mode-string (append global-mode-string '(voice--mode-line))))
   (force-mode-line-update t))
@@ -257,17 +302,27 @@ The arguments travel as hs's command line arguments, never as code."
                                      ""
                                      ;; Dictation listens for "stop dictation".
                                      (if (eq handler #'voice--dictated) "emacs" "")
-                                     (if (and voice-live (eq handler #'voice--dictated))
-                                         "emacs" ""))
+                                     (cond
+                                      ((and voice-live (eq handler #'voice--dictated))
+                                       "emacs")
+                                      ;; Commands show hints as they're said.
+                                      ((and voice-command-hints
+                                            (eq handler #'voice--run-command))
+                                       "commands")
+                                      (t "")))
                   (error (voice--resume-media) (signal (car err) (cdr err))))))
     (unless (equal result "ok")
       (voice--resume-media)
       (user-error "Voice: %s" result)))
-  (setq voice--marker (copy-marker (point) t)
+  (setq voice--marker (if (eq handler #'voice--dictated)
+                          (voice--dictation-target)
+                        (copy-marker (point) t))
         voice--handler handler
         voice--toggle toggle)
-  (voice--live-begin (and voice-live (eq handler #'voice--dictated)))
+  (voice--live-begin (and voice-live (eq handler #'voice--dictated)) voice--marker)
   (voice--set-state 'starting)
+  (when (and voice-command-hints (eq handler #'voice--run-command))
+    (voice--live-command "" ""))
   (voice--cancel-ready-timer)
   (let ((deadline (+ (float-time) 5)))
     (setq voice--ready-timer
@@ -322,21 +377,23 @@ takes back the previous dictation."
     (error (message "Voice: dictation markers skipped: %s" (error-message-string err))
            (cons text nil))))
 
-(defun voice--live-begin (live)
-  "Set up the live text at point if LIVE, else none."
+(defun voice--live-begin (live at)
+  "Set up the live text at marker AT if LIVE, else none."
   (voice--live-drop voice--live)
   (setq voice--live
         (when live
-          (let ((group (prepare-change-group)))
-            (activate-change-group group)
-            (list :buffer (current-buffer)
-                  :start (copy-marker (point))
-                  :end (copy-marker (point) t)
-                  :text ""
-                  :overlay (let ((ov (make-overlay (point) (point) nil t nil)))
-                             (overlay-put ov 'voice t)
-                             ov)
-                  :group group)))))
+          (with-current-buffer (marker-buffer at)
+            (let ((group (prepare-change-group))
+                  (at (marker-position at)))
+              (activate-change-group group)
+              (list :buffer (current-buffer)
+                    :start (copy-marker at)
+                    :end (copy-marker at t)
+                    :text ""
+                    :overlay (let ((ov (make-overlay at at nil t nil)))
+                               (overlay-put ov 'voice t)
+                               ov)
+                    :group group))))))
 
 (defun voice--live-intact-p (live)
   "Whether LIVE's text is still in its buffer as it was put there."
@@ -517,6 +574,114 @@ enough, as (COMMAND . SIMILARITY)."
           (when (or (not best) (> score (cdr best)))
             (setq best (cons (car entry) score))))))
     (and best (>= (cdr best) voice-command-similarity) best)))
+
+;;; Command hints
+
+(defcustom voice-command-hint-conditions
+  '((voice-repair-accept . voice-repair-review-mode)
+    (voice-repair-reject . voice-repair-review-mode)
+    (voice-repair-next . voice-repair-review-mode)
+    (voice-repair-previous . voice-repair-review-mode)
+    (voice-repair-accept-all . voice-repair-review-mode)
+    (voice-repair-reject-all . voice-repair-review-mode))
+  "Commands of `voice-commands' only listed when a variable is non-nil in
+the buffer the command is for: entries of (COMMAND . VARIABLE)."
+  :type '(alist :key-type function :value-type variable))
+
+(defcustom voice-command-hint-lines 12
+  "At most how many commands the hints list."
+  :type 'natnum)
+
+(defconst voice--hints-buffer " *Voice commands*")
+
+(defun voice--hint-matches-p (heard phrase)
+  "Whether every word in HEARD is the start or a form of a word in PHRASE.
+The last may be cut short, being said."
+  (seq-every-p (lambda (word)
+                 (seq-some (lambda (p)
+                             (or (string-prefix-p word p)
+                                 (<= (voice--word-cost word p) voice--variant-cost)))
+                           phrase))
+               heard))
+
+(defun voice--command-hints (text)
+  "The (COMMAND PHRASE SCORE) of `voice-commands' matching TEXT so far, the
+best phrase of each command, best first."
+  (let* ((heard (voice--words (voice--unalias text)))
+         (buffer (and voice--marker (marker-buffer voice--marker)))
+         hints)
+    (dolist (entry voice-commands)
+      (let ((condition (alist-get (car entry) voice-command-hint-conditions))
+            best)
+        (when (and (fboundp (car entry))
+                   (or (not condition)
+                       (and (buffer-live-p buffer)
+                            (buffer-local-value condition buffer))))
+          (dolist (phrase (cdr entry))
+            (let ((words (voice--words phrase)))
+              (when (voice--hint-matches-p heard words)
+                (let ((score (voice--similarity heard words)))
+                  (when (or (not best) (> score (nth 2 best)))
+                    (setq best (list (car entry) phrase score)))))))
+          (when best (push best hints)))))
+    (if heard
+        (sort hints (lambda (a b) (> (nth 2 a) (nth 2 b))))
+      (nreverse hints))))
+
+(defun voice--live-command (text preview)
+  "Show what `voice-command' can run, given TEXT and PREVIEW heard so far.
+Hammerspoon calls this as the words come."
+  (when (and (eq voice--handler #'voice--run-command)
+             (memq voice--state '(starting listening)))
+    (condition-case err
+        (let* ((said (string-trim (concat text preview)))
+               (hints (voice--command-hints said))
+               (shown (seq-take hints voice-command-hint-lines))
+               (width (apply #'max 0 (mapcar (lambda (h) (length (nth 1 h))) shown))))
+          (with-current-buffer (get-buffer-create voice--hints-buffer)
+            (let ((inhibit-read-only t))
+              (erase-buffer)
+              (insert (propertize (if (string-empty-p said)
+                                      "Say a command, or ask in your own words:"
+                                    (format "Heard: %s" said))
+                                  'face 'minibuffer-prompt)
+                      "\n")
+              (if (not shown)
+                  (insert (propertize "  No phrase matches; when you stop, the \
+local model looks for a command." 'face 'shadow))
+                (dolist (hint shown)
+                  (let ((runs (and (not (string-empty-p said))
+                                   (>= (nth 2 hint) voice-command-similarity))))
+                    (insert (format "  %s  %s %s\n"
+                                    (propertize (string-pad (nth 1 hint) width)
+                                                'face (if runs 'success 'default))
+                                    (propertize "→" 'face 'shadow)
+                                    (propertize (symbol-name (nth 0 hint))
+                                                'face 'font-lock-function-name-face)))))
+                (when (> (length hints) (length shown))
+                  (insert (propertize (format "  … and %d more"
+                                              (- (length hints) (length shown)))
+                                      'face 'shadow))))
+              (goto-char (point-min)))
+            (setq-local mode-line-format nil
+                        cursor-type nil
+                        truncate-lines t))
+          (let ((window (display-buffer
+                         voice--hints-buffer
+                         '(display-buffer-in-side-window
+                           (side . bottom) (slot . 1)
+                           (window-height . fit-window-to-buffer)
+                           (window-parameters (no-other-window . t)
+                                              (no-delete-other-windows . t))))))
+            (when window (fit-window-to-buffer window))))
+      (error (message "Voice: command hints: %s" (error-message-string err))))))
+
+(defun voice--hide-command-hints ()
+  (let ((buffer (get-buffer voice--hints-buffer)))
+    (when buffer
+      (dolist (window (get-buffer-window-list buffer nil t))
+        (ignore-errors (delete-window window)))
+      (kill-buffer buffer))))
 
 (defcustom voice-answers
   '((no "no" "not" "nope" "cancel" "don't" "do not" "stop" "never mind" "wait"
@@ -717,6 +882,45 @@ shown and asked about before any of it runs.  Words are first unaliased; see
              (message "Voice: \"%s\" → %s?" text command)
              (voice--call-in command buffer window t)))))))))
 
+;;; The voice mark
+
+(defun voice--mark-live-p ()
+  (and voice--mark (buffer-live-p (marker-buffer voice--mark))))
+
+(defun voice--dictation-target ()
+  "Where dictation goes: the voice mark if set, else point.  A copy, which the
+mark, moving after insertions, still follows."
+  (copy-marker (if (voice--mark-live-p) voice--mark (point)) t))
+
+(defun voice-mark ()
+  "Set the voice mark at point: dictation goes there from now on, wherever
+the cursor is, even in another buffer, and moves along after each.  The
+cursor is free meanwhile, to edit or look things up; `voice-clear' (or this
+again at the mark) goes back to dictating at point."
+  (interactive)
+  (if (and (voice--mark-live-p) (eq (marker-buffer voice--mark) (current-buffer))
+           (= voice--mark (point)))
+      (voice-clear)
+    (voice-clear t)
+    (setq voice--mark (copy-marker (point) t)
+          voice--mark-overlay (make-overlay (point) (point) nil t t))
+    (overlay-put voice--mark-overlay 'voice-mark t)
+    (overlay-put voice--mark-overlay 'priority 1000)
+    (overlay-put voice--mark-overlay 'before-string (propertize "▎" 'face 'voice-mark))
+    (message "Voice: dictation goes here now; %s to dictate at point again"
+             (voice--key-hint 'voice-clear))))
+
+(defun voice-clear (&optional quiet)
+  "Clear the voice mark: dictation goes to point again.  QUIET: no message."
+  (interactive)
+  (let ((had (voice--mark-live-p)))
+    (when voice--mark-overlay (delete-overlay voice--mark-overlay))
+    (when voice--mark (set-marker voice--mark nil))
+    (setq voice--mark nil voice--mark-overlay nil)
+    (unless quiet
+      (message (if had "Voice: dictation goes to point again"
+                 "Voice: no voice mark to clear")))))
+
 (defun voice-save-buffer ()
   "Save the buffer if it visits a file; never ask for a file to write."
   (interactive)
@@ -861,7 +1065,8 @@ HEARD is the region if active, else read with the word at point as default."
 
 ;;;###autoload
 (defun voice-dictate (&optional arg)
-  "Start dictating at point, or stop and insert the transcript there.
+  "Start dictating, or stop and insert the transcript at point.
+Or at the voice mark, if set; see `voice-mark'.
 With ARG, pick the language first; it stays for later dictations."
   (interactive "P")
   (let ((config (or (voice--config)

@@ -2325,7 +2325,7 @@ Accumulate continuous pinch deltas; each 30 percent change is one level."
   :straight nil
   :load-path "lisp"
   :commands (voice-dictate voice-command voice-cancel voice-set-language
-             voice-correct voice-edit-corrections)
+             voice-correct voice-edit-corrections voice-mark voice-clear)
   :general
   (agnostic-key
     "C-s-l"      'voice-dictate
@@ -2337,7 +2337,18 @@ Accumulate continuous pinch deltas; each 30 percent change is one level."
     "avq"        'voice-cancel
     "ave"        'voice-correct
     "avE"        'voice-edit-corrections
-    "avl"        'voice-set-language))
+    "avl"        'voice-set-language
+    "avm"        'voice-mark
+    "avM"        'voice-clear
+    "avr"        'voice-repair))
+
+;; Repair dictated text with the local model, reviewed as a word diff.
+(use-package voice-repair
+  :straight nil
+  :load-path "lisp"
+  :commands (voice-repair voice-repair-accept voice-repair-reject
+             voice-repair-next voice-repair-previous
+             voice-repair-accept-all voice-repair-reject-all))
 
 ;; Shell config =====================================
 ;; ==================================================
