@@ -2123,6 +2123,15 @@ Accumulate continuous pinch deltas; each 30 percent change is one level."
                                (text-mode . "# ")))
   :config
   (setq gptel-backend (gptel-make-gh-copilot "Copilot"))
+  ;; Inkling 2 Mini on this Mac's CPU, where LambdaMachine's assistant.nix
+  ;; runs it (~6 tokens/s): pick it in `gptel-menu' for private work.
+  (when (file-exists-p
+         "~/Library/LaunchAgents/org.nix-community.home.llama-assistant.plist")
+    (gptel-make-openai "Inkling"
+      :host "127.0.0.1:8184"
+      :protocol "http"
+      :stream t
+      :models '(inkling-2-mini)))
   :general-config
   (local-leader
     :major-modes '(gptel-mode t)
