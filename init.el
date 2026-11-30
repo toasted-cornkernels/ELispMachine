@@ -2430,8 +2430,70 @@ Accumulate continuous pinch deltas; each 30 percent change is one level."
   :straight nil
   :load-path "lisp"
   :commands (voice-repair voice-repair-accept voice-repair-reject
-             voice-repair-next voice-repair-previous
-             voice-repair-accept-all voice-repair-reject-all))
+                          voice-repair-next voice-repair-previous
+                          voice-repair-accept-all voice-repair-reject-all))
+
+;; Holodex config ===================================
+;; ==================================================
+
+(use-package holodex
+  :straight (:host github :repo "toasted-cornkernels/holodex.el")
+  :commands (holodex holodex-oshi holodex-clips holodex-channel holodex-search)
+  :custom
+  (holodex-read-file (no-littering-expand-var-file-name "holodex-read.eld"))
+  (holodex-oshi-channels '("UC9p_lqQ0FEDz327Vgf5JwqA"   ; Koseki Bijou
+                           "UCvN5h1ShZtc7nly3pezRayg"   ; Cecilia Immergreen
+                           "UC8eitCE9Z6EwUCs-VUi1blg"   ; Achichi Mela
+                           "UCSjQDxud2HkAO2DVD3lwxmw")) ; Hyakuto Kyoko
+  :general
+  (global-leader
+    "ah"         (which-key-prefix :holodex)
+    "ahh"        'holodex
+    "aho"        'holodex-oshi
+    "ahl"        'holodex-clips
+    "ahc"        'holodex-channel
+    "ahs"        'holodex-search)
+  :general-config
+  (normal-mode-major-mode
+    :major-modes '(holodex-list-mode t)
+    :keymaps     '(holodex-list-mode-map)
+    "RET"        'holodex-play
+    "a"          'holodex-play-audio
+    "b"          'holodex-browse
+    "c"          'holodex-open-channel
+    "f"          'holodex-toggle-oshi
+    "i"          'holodex-describe
+    "o"          'holodex-set-org
+    "r"          'holodex-mark-read
+    "u"          'holodex-mark-unread
+    "R"          'holodex-mark-all-read
+    "s"          'holodex-live-filter
+    "S"          'holodex-search
+    "t"          'holodex-channel-cycle-type
+    "y"          'holodex-copy-url
+    "+"          'holodex-more
+    "gr"         'revert-buffer
+    "q"          'quit-window)
+  (general-define-key
+   :states      'visual
+   :keymaps     'holodex-list-mode-map
+   "r"          'holodex-mark-read
+   "u"          'holodex-mark-unread)
+  (normal-mode-major-mode
+    :major-modes '(holodex-video-mode t)
+    :keymaps     '(holodex-video-mode-map)
+    "RET"        'holodex-video-ret
+    "TAB"        'forward-button
+    "<backtab>"  'backward-button
+    "p"          'holodex-play
+    "a"          'holodex-play-audio
+    "b"          'holodex-browse
+    "c"          'holodex-open-channel
+    "f"          'holodex-toggle-oshi
+    "u"          'holodex-mark-unread
+    "y"          'holodex-copy-url
+    "gr"         'revert-buffer
+    "q"          'quit-window))
 
 ;; Shell config =====================================
 ;; ==================================================
@@ -8629,9 +8691,10 @@ A tmux pane below this one when Emacs runs inside tmux, else Terminal.app."
   :straight nil
   :defer t
   :general-config
-  (agnostic-key
-    :major-modes '(tetris-mode t)
-    :keymaps     '(tetris-mode-map)
+  ;; evil-collection starts tetris in normal state, whose bindings (m, i, n...)
+  ;; shadow plain tetris-mode-map keys. SPC stays the global leader.
+  (normal-mode-major-mode
+    :keymaps '(tetris-mode-map)
     "q"   'tetris-end-game
     "h"   'tetris-move-left
     "j"   'tetris-move-down
@@ -8639,8 +8702,65 @@ A tmux pane below this one when Emacs runs inside tmux, else Terminal.app."
     "l"   'tetris-move-right
     "i"   'tetris-rotate-next
     "m"   'tetris-move-bottom
-    "SPC" 'tetris-move-bottom		; not working
-    "n"   'tetris-start-game))
+    "n"   'tetris-start-game
+    "u"   'elispm/tetris-undo)
+  ;; The buffer switches to `tetris-null-map' on game over.
+  (normal-mode-major-mode
+    :keymaps '(tetris-null-map)
+    "n"   'tetris-start-game
+    "u"   'elispm/tetris-undo)
+  :config
+  (defvar-local elispm/tetris-undo-stack nil
+    "Snapshots taken right before each placement, newest first.")
+
+  (defun elispm/tetris-snapshot ()
+    "Push the state before the falling piece lands."
+    (tetris-erase-shape)
+    (let ((cells (make-vector (* tetris-width tetris-height) 0)))
+      (dotimes (y tetris-height)
+        (dotimes (x tetris-width)
+          (aset cells (+ x (* y tetris-width))
+                (gamegrid-get-cell (+ tetris-top-left-x x)
+                                   (+ tetris-top-left-y y)))))
+      (push (list cells tetris-shape tetris-next-shape
+                  (copy-sequence tetris--bag)
+                  tetris-n-shapes tetris-n-rows tetris-score)
+            elispm/tetris-undo-stack))
+    (tetris-draw-shape))
+
+  (defun elispm/tetris-undo ()
+    "Undo the last block placement, putting that piece back at the top."
+    (interactive nil tetris-mode)
+    (let ((snap (pop elispm/tetris-undo-stack)))
+      (unless snap
+        (user-error "Nothing to undo"))
+      (pcase-let ((`(,cells ,shape ,next ,bag ,n-shapes ,n-rows ,score) snap))
+        (dotimes (y tetris-height)
+          (dotimes (x tetris-width)
+            (gamegrid-set-cell (+ tetris-top-left-x x)
+                               (+ tetris-top-left-y y)
+                               (aref cells (+ x (* y tetris-width))))))
+        (setq tetris-shape shape
+              tetris-next-shape next
+              tetris--bag bag
+              tetris-n-shapes n-shapes
+              tetris-n-rows n-rows
+              tetris-score score
+              tetris-rot 0
+              tetris-pos-x (/ (- tetris-width (tetris-shape-width)) 2)
+              tetris-pos-y 0)
+        (tetris-draw-shape)
+        (tetris-draw-next-shape)
+        (tetris-update-score)
+        (unless (tetris-active-p)
+          (use-local-map tetris-mode-map)
+          (gamegrid-start-timer (or (tetris-get-tick-period)
+                                    tetris-default-tick-period)
+                                'tetris-update-game)))))
+
+  (advice-add 'tetris-shape-done :before #'elispm/tetris-snapshot)
+  (advice-add 'tetris-reset-game :before
+              (lambda () (setq elispm/tetris-undo-stack nil))))
 
 ;; proced config ====================================
 ;; ==================================================
