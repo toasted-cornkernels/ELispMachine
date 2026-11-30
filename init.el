@@ -2190,6 +2190,79 @@ Accumulate continuous pinch deltas; each 30 percent change is one level."
         (agent-shell-anthropic-make-authentication :login t)
         agent-shell-openai-authentication
         (agent-shell-openai-make-authentication :login t))
+
+  (defvar elispm/copilot-session-state-directory
+    (expand-file-name "~/.copilot/session-state/")
+    "Where Copilot keeps one directory per session, named by its session ID.")
+
+  (defun elispm/copilot-session-field (key yaml)
+    "Return the value of the top-level KEY in the YAML string, or nil."
+    (-some->> (s-match (format "^%s: *\\(.*\\)$" (regexp-quote key)) yaml)
+              cadr
+              s-trim))
+
+  (defun elispm/copilot-session-read (session-dir)
+    "Read the workspace.yaml of SESSION-DIR into a plist, or nil if there is none."
+    (let ((yaml-file (expand-file-name "workspace.yaml" session-dir)))
+      (when (file-readable-p yaml-file)
+        (let ((yaml (with-temp-buffer
+                      (insert-file-contents yaml-file)
+                      (buffer-string))))
+          (list :id      (elispm/copilot-session-field "id" yaml)
+                :client  (elispm/copilot-session-field "client_name" yaml)
+                :cwd     (elispm/copilot-session-field "cwd" yaml)
+                :name    (elispm/copilot-session-field "name" yaml)
+                :updated (or (elispm/copilot-session-field "updated_at" yaml) "")
+                :dir     session-dir)))))
+
+  (defun elispm/copilot-cli-session-p (session)
+    "Was SESSION started from the Copilot CLI?"
+    (equal (plist-get session :client) "github/cli"))
+
+  (defun elispm/copilot-session-in-use-p (session)
+    "Is SESSION still held by a live Copilot process?"
+    (->> (directory-files (plist-get session :dir) nil "\\`inuse\\.[0-9]+\\.lock\\'")
+         (-map (-compose #'string-to-number #'cadr (-partial #'s-match "inuse\\.\\([0-9]+\\)")))
+         (-some #'process-attributes)))
+
+  (defun elispm/copilot-cli-sessions ()
+    "Return the Copilot sessions started from the Copilot CLI, newest first."
+    (->> (directory-files elispm/copilot-session-state-directory t "\\`[0-9a-f-]\\{36\\}\\'")
+         (-keep #'elispm/copilot-session-read)
+         (-filter #'elispm/copilot-cli-session-p)
+         (-sort (-on #'string> (-rpartial #'plist-get :updated)))))
+
+  (defun elispm/copilot-session-candidate (session)
+    "Render SESSION as a `completing-read' candidate consed onto SESSION."
+    (cons (format "%s  %-40s  %s%s"
+                  (s-left 16 (plist-get session :updated))
+                  (truncate-string-to-width (or (plist-get session :name) "(unnamed)") 40)
+                  (abbreviate-file-name (or (plist-get session :cwd) "?"))
+                  (if (elispm/copilot-session-in-use-p session) "  [in use]" ""))
+          session))
+
+  (defun elispm/agent-shell-resume-copilot-cli-session (session)
+    "Resume SESSION, started from the Copilot CLI, in agent-shell at its original cwd."
+    (interactive
+     (let ((candidates (or (-map #'elispm/copilot-session-candidate (elispm/copilot-cli-sessions))
+                           (user-error "No Copilot CLI sessions found"))))
+       (list (alist-get (completing-read
+                         "Resume Copilot CLI session: "
+                         (lambda (string pred action)
+                           (if (eq action 'metadata)
+                               '(metadata (display-sort-function . identity))
+                             (complete-with-action action candidates string pred)))
+                         nil t)
+                        candidates nil nil #'equal))))
+    (let ((cwd (plist-get session :cwd)))
+      (unless (and cwd (file-directory-p cwd))
+        (user-error "Session directory no longer exists: %s" cwd))
+      (or (not (elispm/copilot-session-in-use-p session))
+          (yes-or-no-p "Session is still open in a Copilot CLI process; resume anyway? ")
+          (user-error "Aborted"))
+      (let ((agent-shell-cwd-function (-const cwd)))
+        (agent-shell-resume-session (plist-get session :id)))))
+
   ;; Hmm:
   ;; (setq shell-maker-root-path
   ;;       (no-littering-expand-var-file-name "shell-maker/"))
@@ -2202,6 +2275,7 @@ Accumulate continuous pinch deltas; each 30 percent change is one level."
     "$n"   'agent-shell-new-shell
     "$w"   'agent-shell-new-worktree-shell
     "$R"   'agent-shell-resume-session
+    "$C"   'elispm/agent-shell-resume-copilot-cli-session
     "$c"   'agent-shell-prompt-compose
     "$s"   (which-key-prefix "start")
     "$sc"  'agent-shell-github-start-copilot
