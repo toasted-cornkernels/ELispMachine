@@ -6418,7 +6418,24 @@ Uses `magit-patch-save-arguments' internally, so inherit its settings."
     "v."  'diff-hl-show-hunk)
 
   :config
-  (setq diff-hl-flydiff-mode t))
+  (setq diff-hl-flydiff-mode t)
+
+  ;; `vc-do-command' rewrites file arguments relative to `default-directory'.
+  ;; Since ~/.emacs.d is a symlink, git resolves the resulting "../../.."
+  ;; patch path from the physical directory and can't find it. Pass the
+  ;; patch as a flag instead so it stays absolute.
+  (define-advice diff-hl-stage-diff (:override (orig-buffer) absolute-patch)
+    (let ((patchfile (make-nearby-temp-file "diff-hl-stage-patch"))
+          success)
+      (write-region (point-min) (point-max) patchfile nil 'silent)
+      (unwind-protect
+          (with-current-buffer orig-buffer
+            (with-output-to-string
+              (vc-git-command standard-output 0 nil
+                              "apply" "--cached" (file-local-name patchfile))
+              (setq success t)))
+        (delete-file patchfile))
+      success)))
 
 ;; Smerge Config ====================================
 ;; ==================================================
@@ -6733,35 +6750,9 @@ Uses `magit-patch-save-arguments' internally, so inherit its settings."
   (modus-themes-bold-constructs nil))
 
 (use-package tron-legacy-theme
-  :defer t
-  :config
-  (custom-theme-set-faces
-   'tron-legacy
-   '(corfu-border
-     ((t (:background "#000000"))))
-   '(corfu-default
-     ((t (:foreground "#BBCCDD" :background "#000000"))))
-   '(corfu-current
-     ((t (:foreground "#BBCCDD" :background "#17181b"))))
-   '(org-block
-     ((t (:foreground "#BBCCDD" :background "#000000"))))
-   '(elfeed-search-title-face
-     ((t (:foreground "#BBCCDD" :background "#000000"))))
-   '(tool-bar
-     ((t (:background "#000000"))))
-   '(header-line
-     ((t (:foreground "#BBCCDD" :background "#000000"))))
-   '(font-lock-warning-face
-     ((t (:foreground "#B62D66" :background "#000000"))))
-   '(tab-line
-     ((t (:foreground "#BBCCDD" :background "#000000"))))
-    ;;; TODO: Below is not working
-   '(diff-hl-insert
-     ((t (:foreground "#BBCCDD" :background "#4BB5BE"))))
-   '(diff-hl-change
-     ((t (:foreground "#BBCCDD" :background "#387AAA"))))
-   '(diff-hl-delete
-     ((t (:foreground "#BBCCDD" :background "#B62D66"))))))
+  :straight (tron-legacy-theme :type git
+                               :local-repo "~/Code/tron-legacy-emacs-theme")
+  :defer t)
 
 (use-package batppuccin
   :custom
