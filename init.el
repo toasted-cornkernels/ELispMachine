@@ -6812,8 +6812,14 @@ Uses `magit-patch-save-arguments' internally, so inherit its settings."
   (modus-themes-bold-constructs nil))
 
 (use-package tron-legacy-theme
-  :straight (tron-legacy-theme :type git
-                               :local-repo "~/Code/tron-legacy-emacs-theme")
+  :straight
+  (tron-legacy-theme :type git
+                     :host github
+                     :repo "ianyepan/tron-legacy-emacs-theme"
+                     :branch "main"
+                     :fork (:host github
+                                  :repo "jeongsoolee09/tron-legacy-emacs-theme"
+                                  :branch "main"))
   :defer t)
 
 (use-package batppuccin
