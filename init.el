@@ -8205,6 +8205,12 @@ A tmux pane below this one when Emacs runs inside tmux, else Terminal.app."
   :mode (("\\.pdf\\'" . pdf-view-mode))
   :hook ((pdf-view-mode-hook . hide-mode-line-mode)
          (pdf-view-mode-hook . hide-cursor-mode))
+  :init
+  ;; Prefer the epdfinfo that Nix builds (LambdaMachine's emacs-pdf-tools.nix).
+  (let ((epdfinfo (expand-file-name "emacs/epdfinfo"
+                                    (or (getenv "XDG_DATA_HOME") "~/.local/share"))))
+    (when (file-executable-p epdfinfo)
+      (setq pdf-info-epdfinfo-program epdfinfo)))
   :general-config
   (local-leader
     :major-modes '(pdf-view-mode t)
