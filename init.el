@@ -6816,10 +6816,10 @@ Uses `magit-patch-save-arguments' internally, so inherit its settings."
   (tron-legacy-theme :type git
                      :host github
                      :repo "ianyepan/tron-legacy-emacs-theme"
-                     :branch "main"
+                     :branch "master"
                      :fork (:host github
                                   :repo "jeongsoolee09/tron-legacy-emacs-theme"
-                                  :branch "main"))
+                                  :branch "master"))
   :defer t)
 
 (use-package batppuccin
