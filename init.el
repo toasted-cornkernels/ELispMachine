@@ -7559,9 +7559,6 @@ removal."
   "br" 'rename-buffer
   "bn" 'next-buffer
   "b-" 'bury-buffer
-  "bh" (lambda ()
-         (interactive)
-         (kill-buffer (get-buffer "*Help*")))
   "bs" (lambda ()
          (interactive)
          (setq initial-major-mode 'org-mode)
