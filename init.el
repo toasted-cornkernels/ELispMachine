@@ -1463,6 +1463,7 @@ Editing with \\[org-edit-special] still uses the real mode.")
   :after org
   :custom
   (org-structure-template-alist '(("sh" . "src sh")
+                                  ("rust" , "src rustic")
                                   ("el" . "src emacs-lisp")
                                   ("li" . "src lisp")
                                   ("sc" . "src scheme")
