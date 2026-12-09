@@ -6837,7 +6837,7 @@ Uses `magit-patch-save-arguments' internally, so inherit its settings."
          (auto-dark-light-mode . elispm/pdf-disable-midnight-mode))
   :custom
   (custom-safe-themes t)
-  (auto-dark-themes '((batppuccin-mocha) (batppuccin-latte)))
+  (auto-dark-themes '((tron-legacy) (batppuccin-latte)))
   (auto-dark-allow-osascript t)
   (auto-dark-allow-powershell nil)
   :config
