@@ -8343,7 +8343,8 @@ A tmux pane below this one when Emacs runs inside tmux, else Terminal.app."
 
   :config
   (visual-mode-major-mode
-    :major-modes '(pdf-view-mode-map)
+    :major-modes '(pdf-view-mode t)
+    :keymaps     '(pdf-view-mode-map)
     "y"                      'pdf-view-kill-ring-save
     "<C-down-mouse-1>"       'pdf-view-mouse-extend-region
     "<M-down-mouse-1>"       'pdf-view-mouse-set-region-rectangle
