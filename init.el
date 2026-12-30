@@ -7808,6 +7808,15 @@ A tmux pane below this one when Emacs runs inside tmux, else Terminal.app."
   "amlr" 'listen-queue-shuffle
   "amlL" 'listen-library
   "amlk" 'listen-quit
+  "amr"  (which-key-prefix :ready-player)
+  "amrr" 'ready-player-view-player
+  "amrs" 'ready-player-toggle-play-stop
+  "amrn" 'ready-player-next
+  "amrp" 'ready-player-previous
+  "amrc" 'ready-player-open-my-media-collection
+  "amrd" 'ready-player-load-directory
+  "amr/" 'ready-player-search
+  "amrb" 'ready-player-search-bookmarks
 
   "ag"   (which-key-prefix :games)
   "ag5"  '5x5
@@ -8631,7 +8640,33 @@ A tmux pane below this one when Emacs runs inside tmux, else Terminal.app."
   (ready-player-ask-for-project-sustainability nil)
   (ready-player-hide-modeline nil)
   :config
-  (ready-player-mode))
+  (ready-player-mode)
+  :general-config
+  (normal-mode-major-mode
+    :major-modes '(ready-player-major-mode t)
+    :keymaps     '(ready-player-major-mode-map)
+    "p"          'ready-player-toggle-play-stop
+    "gj"         'ready-player-next
+    "gk"         'ready-player-previous
+    "H"          'ready-player-seek-backward
+    "L"          'ready-player-seek-forward
+    "TAB"        'ready-player-next-button
+    "<backtab>"  'ready-player-previous-button
+    "a"          'ready-player-toggle-autoplay
+    "s"          'ready-player-toggle-shuffle
+    "r"          'ready-player-toggle-repeat
+    "i"          'ready-player-show-info
+    "o"          'ready-player-open-externally
+    "c"          'ready-player-open-my-media-collection
+    "d"          'ready-player-view-dired-playback-buffer
+    "m"          'ready-player-mark-dired-file
+    "u"          'ready-player-unmark-dired-file
+    "K"          'ready-player-toggle-bookmark
+    "gb"         'ready-player-search-bookmarks
+    "/"          'ready-player-search
+    "gr"         'ready-player-reload-buffer
+    "g?"         'ready-player-menu
+    "q"          'ready-player-quit))
 
 ;; Listen.el config =================================
 ;; ==================================================
