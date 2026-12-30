@@ -7781,7 +7781,8 @@ A tmux pane below this one when Emacs runs inside tmux, else Terminal.app."
   "are"  'elfeed
   "arx"  'xkcd
 
-  "am"   (which-key-prefix :emms)
+  "am"   (which-key-prefix :music)
+  "ame"  (which-key-prefix :emms)
   "amee" 'emms
   "ames" 'emms-pause
   "ameh" 'emms-previous
@@ -7791,6 +7792,22 @@ A tmux pane below this one when Emacs runs inside tmux, else Terminal.app."
   "amed" 'emms-play-directory
   "amef" 'emms-play-file
   "ameu" 'emms-play-url
+  "aml"  (which-key-prefix :listen)
+  "amll" 'listen
+  "amls" 'listen-pause
+  "amln" 'listen-next
+  "amlS" 'listen-seek
+  "amlv" 'listen-volume
+  "amlm" 'listen-view-track
+  "amlj" 'listen-jump
+  "amlq" 'listen-queue
+  "amlQ" 'listen-queue-list
+  "amlp" 'listen-queue-play
+  "amla" 'listen-queue-add-files
+  "amlN" 'listen-queue-new
+  "amlr" 'listen-queue-shuffle
+  "amlL" 'listen-library
+  "amlk" 'listen-quit
 
   "ag"   (which-key-prefix :games)
   "ag5"  '5x5
@@ -8620,7 +8637,66 @@ A tmux pane below this one when Emacs runs inside tmux, else Terminal.app."
 ;; ==================================================
 
 (use-package listen
-  :defer t)
+  :defer t
+  :commands
+  (listen-pause
+   listen-next
+   listen-seek
+   listen-volume
+   listen-quit
+   listen-jump
+   listen-queue-list
+   listen-queue-shuffle)
+  :custom
+  (listen-directory (cond (macOS-p "~/Music/Music/")
+                          (chromeOS-p "/mnt/chromeos/removable/SD Card/Music/")
+                          (android-p "~/storage/shared/Music/Music")
+                          (t "~/")))
+  (listen-lighter-extra-functions '(listen-queue-format-remaining))
+  :config
+  (require 'listen-queue)
+  (listen-mode 1)
+
+  (define-advice vtable--make-keymap (:filter-return (map) elispm/listen)
+    (if (not (string-prefix-p "*Listen " (buffer-name)))
+        map
+      (let ((mode-map (intern-soft (format "%s-map" major-mode))))
+        (when (boundp mode-map)
+          (set-keymap-parent map (symbol-value mode-map))))
+      (use-local-map map)
+      (make-sparse-keymap)))
+  :general-config
+  (normal-mode-major-mode
+    :keymaps     '(vtable-map)
+    "RET"        (general-key "RET" :state 'emacs)
+    "q"          (general-key "q"   :state 'emacs)
+    "x"          (general-key "C-k" :state 'emacs)
+    "R"          (general-key "R"   :state 'emacs)
+    "!"          (general-key "!"   :state 'emacs)
+    "gr"         (general-key "g"   :state 'emacs)
+    "g?"         (general-key "?"   :state 'emacs))
+  (normal-mode-major-mode
+    :major-modes '(listen-queue-mode t)
+    :keymaps     '(listen-queue-mode-map)
+    "p"          'listen-pause
+    "P"          (general-key "C-y" :state 'emacs)
+    "J"          (general-key "j"   :state 'emacs)
+    "L"          (general-key "l"   :state 'emacs)
+    "i"          (general-key "m"   :state 'emacs)
+    "s"          (general-key "s"   :state 'emacs)
+    "o"          (general-key "o"   :state 'emacs)
+    "M-j"        (general-key "N"   :state 'emacs)
+    "M-k"        (general-key "P"   :state 'emacs))
+  (normal-mode-major-mode
+    :major-modes '(listen-library-mode t)
+    :keymaps     '(listen-library-mode-map)
+    "RET"        'listen-library-play
+    "a"          'listen-library-to-queue
+    "gr"         'listen-library-revert
+    "g?"         'listen-menu
+    "J"          'listen-library-jump
+    "i"          'listen-library-view-track
+    "!"          'listen-library-shell-command))
 
 ;; Streamlink config ================================
 ;; ==================================================
