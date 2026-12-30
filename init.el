@@ -8721,6 +8721,17 @@ A tmux pane below this one when Emacs runs inside tmux, else Terminal.app."
     "i"          'listen-library-view-track
     "!"          'listen-library-shell-command))
 
+;; ytr config =======================================
+;; ==================================================
+
+(use-package ytr
+  :straight (ytr
+             :host github
+             :repo "xenodium/ytr"
+             :branch "main")
+  :commands (ytr)
+  :defer t)
+
 ;; Streamlink config ================================
 ;; ==================================================
 
@@ -8972,7 +8983,100 @@ Optional argument MSG First message shown in buffer."
                   (set-process-filter proc 'streamlink--filter)
                   (set-process-sentinel proc 'streamlink--sentinel))
                 nil))
-          (message "Could not locate the streamlink program."))))))
+          (message "Could not locate the streamlink program.")))))
+  (el-patch-feature ytr)
+  (with-eval-after-load 'ytr
+    (defun elispm/ytr-youtube-video-p (url)
+      "Return non-nil when URL is a single YouTube video, outside a playlist or mix."
+      (let* ((parsed (url-generic-parse-url url))
+             (path-and-query (url-path-and-query parsed)))
+        (and (not (ytr--youtube-playlist-p url))
+             (or (equal (url-host parsed) "youtu.be")
+                 (string-match-p "\\`/\\(?:live\\|shorts\\)/"
+                                 (or (car path-and-query) ""))
+                 (map-contains-key
+                  (url-parse-query-string (or (cdr path-and-query) ""))
+                  "v")))))
+    (el-patch-cl-defun ytr--youtube-track-from-json (&key json channel-id)
+      "Build a track alist from a yt-dlp entry JSON and CHANNEL-ID.
+
+JSON is an alist parsed with `:object-type \\='alist' (snake-case
+keys).  For example, given JSON with `id', `title' and `categories'
+set to \\='(\"Music\"), returns a track alist whose `:music-p' is t."
+      (ytr--make-track
+       :id         (map-elt json 'id)
+       :title      (map-elt json 'title)
+       :duration   (map-elt json 'duration)
+       :url        (el-patch-wrap 2 0
+                     (or (map-elt json 'webpage_url)
+                         (map-elt json 'url)))
+       :channel-id channel-id
+       :music-p    (ytr--youtube-music-p json)
+       :artist     (map-elt json 'artist)
+       :track-name (map-elt json 'track)
+       :album      (map-elt json 'album)))
+    (el-patch-defun ytr--youtube-listing-url (url)
+      "Return the yt-dlp listing URL for URL.
+
+Channel URLs target their Videos tab, since the default tab need not
+list every upload.  Playlist and mix URLs are used as-is, since
+appending a path would corrupt the query (see `ytr--youtube-playlist-p').
+
+For example:
+
+  (ytr--youtube-listing-url \"https://www.youtube.com/@TOKYOECHOSOUNDS\")
+  => \"https://www.youtube.com/@TOKYOECHOSOUNDS/videos\"
+
+  (ytr--youtube-listing-url \"https://www.youtube.com/playlist?list=PL123\")
+  => \"https://www.youtube.com/playlist?list=PL123\""
+      (cond ((ytr--youtube-playlist-p url) url)
+            (el-patch-add ((elispm/ytr-youtube-video-p url) url))
+            ((string-suffix-p "/videos" url) url)
+            (t (concat url "/videos"))))
+    (el-patch-cl-defun ytr--youtube-fetch-channel (&key url)
+      "Fetch the channel at URL via yt-dlp and return a channel alist.
+
+The channel's `:tracks' holds its video listing (flat, cheap fields
+only) as an ordered id->track alist.  The channel name, owning account
+and playlist title are all kept (mixes and playlists lack some), and
+`ytr--channel-name' chooses among them at render time.  The id falls
+back to the playlist id, which keys the channel.  Signals an error when
+yt-dlp is missing or fails."
+      (unless (executable-find "yt-dlp")
+        (error "Cannot find yt-dlp in `exec-path'"))
+      (with-temp-buffer
+        (unless (zerop (call-process "yt-dlp" nil (list t nil) nil
+                                     "--flat-playlist" "--dump-single-json"
+                                     (ytr--youtube-listing-url url)))
+          (error "Failed to fetch %s with yt-dlp" url))
+        (goto-char (point-min))
+        (let* ((json (json-parse-buffer :object-type 'alist :array-type 'list
+                                        :null-object nil :false-object nil))
+               (playlist (ytr--youtube-playlist-p url))
+               (el-patch-add (video (equal (map-elt json '_type) "video")))
+               (id (if (el-patch-swap playlist (or playlist video))
+                       (map-elt json 'id)
+                     (or (map-elt json 'channel_id) (map-elt json 'id)))))
+          (ytr--make-channel
+           :id id
+           :name (map-elt json 'channel)
+           :uploader (or (map-elt json 'uploader) (map-elt json 'playlist_uploader))
+           :title (map-elt json 'title)
+           :url url
+           :kind (el-patch-swap
+                   (if playlist 'playlist 'channel)
+                   (cond (playlist 'playlist)
+                         (video 'video)
+                         (t 'channel)))
+           :tracks (seq-map (lambda (entry)
+                              (let ((track (ytr--youtube-track-from-json
+                                            :json entry :channel-id id)))
+                                (cons (map-elt track :id) track)))
+                            (el-patch-swap
+                              (map-elt json 'entries)
+                              (if video
+                                  (list json)
+                                (map-elt json 'entries))))))))))
 
 ;; Misc =============================================
 ;; ==================================================
