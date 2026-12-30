@@ -2412,7 +2412,7 @@ Accumulate continuous pinch deltas; each 30 percent change is one level."
              voice-correct voice-edit-corrections voice-mark voice-clear)
   :general
   (agnostic-key
-    "C-s-l"      'voice-dictate
+    "C-s-m"      'voice-dictate
     "C-s-k"      'voice-command)
   (global-leader
     "av"         (which-key-prefix :voice)
