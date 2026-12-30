@@ -7817,6 +7817,17 @@ A tmux pane below this one when Emacs runs inside tmux, else Terminal.app."
   "amrd" 'ready-player-load-directory
   "amr/" 'ready-player-search
   "amrb" 'ready-player-search-bookmarks
+  "amy"  (which-key-prefix :ytr)
+  "amyy" 'ytr
+  "amys" 'ytr-toggle-play
+  "amyn" 'ytr-next
+  "amyp" 'ytr-previous
+  "amya" 'ytr-add-channel
+  "amyx" 'ytr-remove-channel
+  "amy/" 'ytr-play-track
+  "amyc" 'ytr-play-channel
+  "amyo" 'ytr-open-in-browser
+  "amyk" 'ytr-exit
 
   "ag"   (which-key-prefix :games)
   "ag5"  '5x5
@@ -8729,8 +8740,35 @@ A tmux pane below this one when Emacs runs inside tmux, else Terminal.app."
              :host github
              :repo "xenodium/ytr"
              :branch "main")
-  :commands (ytr)
-  :defer t)
+  :commands (ytr
+             ytr-toggle-play
+             ytr-next
+             ytr-previous
+             ytr-add-channel
+             ytr-remove-channel
+             ytr-play-track
+             ytr-play-channel
+             ytr-open-in-browser
+             ytr-exit)
+  :defer t
+  :general-config
+  (normal-mode-major-mode
+    :major-modes '(ytr-mode t)
+    :keymaps     '(ytr-mode-map)
+    "p"          'ytr-toggle-play
+    "gj"         'ytr-next
+    "gk"         'ytr-previous
+    "H"          'ytr-seek-backward
+    "L"          'ytr-seek-forward
+    "TAB"        'ytr-forward-button
+    "<backtab>"  'ytr-backward-button
+    "a"          'ytr-add-channel
+    "x"          'ytr-remove-channel
+    "/"          'ytr-play-track
+    "c"          'ytr-play-channel
+    "o"          'ytr-open-in-browser
+    "q"          'ytr-quit
+    "Q"          'ytr-exit))
 
 ;; Streamlink config ================================
 ;; ==================================================
