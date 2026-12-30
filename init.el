@@ -8857,9 +8857,9 @@ A tmux pane below this one when Emacs runs inside tmux, else Terminal.app."
     "q"   'tetris-end-game
     "h"   'tetris-move-left
     "j"   'tetris-move-down
-    "k"   'tetris-rotate-prev
+    "k"   'tetris-rotate-next
     "l"   'tetris-move-right
-    "i"   'tetris-rotate-next
+    "i"   'tetris-rotate-prev
     "m"   'tetris-move-bottom
     "n"   'tetris-start-game
     "u"   'elispm/tetris-undo)
