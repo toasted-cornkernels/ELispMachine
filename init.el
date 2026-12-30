@@ -9114,7 +9114,39 @@ yt-dlp is missing or fails."
                               (map-elt json 'entries)
                               (if video
                                   (list json)
-                                (map-elt json 'entries))))))))))
+                                (map-elt json 'entries)))))))))
+  (el-patch-feature ready-player)
+  (with-eval-after-load 'ready-player
+    (el-patch-defun ready-player-file-name-handler (operation &rest args)
+      "Suppress `insert-file-contents' OPERATION with ARGS.
+
+`ready-player-mode' doesn't need to load files into the buffer.
+
+Note: This function needs to be added to `file-name-handler-alist'."
+      (pcase operation
+        ((el-patch-swap
+           'insert-file-contents
+           (and 'insert-file-contents (guard (nth 1 args))))
+         (cl-destructuring-bind (filename visit _beg _end _replace) args
+           (when visit
+             (setq buffer-file-name filename))
+           (list buffer-file-name (point-max))))
+        ('file-attributes
+         (let* ((file-name-handler-alist nil)
+                (attributes (apply #'file-name-non-special
+                                   (append (list operation) args))))
+           (unless attributes
+             (user-error "Are you creating a new %s file? Turn ready-player-mode off for editing"
+                         (or (file-name-extension (car args))
+                             (error "Unrecognized file type %s" (file-name-nondirectory (car args))))))
+           (setf (nth 7 attributes) 0)
+           attributes))
+        (_ (let ((inhibit-file-name-handlers
+                  (cons #'ready-player-file-name-handler
+                        (and (eq inhibit-file-name-operation operation)
+                             inhibit-file-name-handlers)))
+                 (inhibit-file-name-operation operation))
+             (apply operation args)))))))
 
 ;; Misc =============================================
 ;; ==================================================
