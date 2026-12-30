@@ -7117,8 +7117,13 @@ Like normal Emacs `C-k'.  Kill to end of line and put content in kill-ring."
 
 (global-set-key (kbd "C-d C-k") 'set-input-method-to-korean)
 
-;; Japanese input method ============================
+;; Japanese environment =============================
 ;; ==================================================
+
+;; Rare CJK ideographs (Ext. A, Ext. B-F like 𤋱 or 𠮟) otherwise render as hex boxes.
+(when macOS-p
+  (set-fontset-font t '(#x3400 . #x4DBF) "Noto Sans CJK JP")
+  (set-fontset-font t '(#x20000 . #x2FFFF) "Noto Sans CJK JP"))
 
 (defun set-input-method-to-japanese ()
   (interactive)
