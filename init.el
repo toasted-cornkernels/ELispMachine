@@ -8507,15 +8507,6 @@ A tmux pane below this one when Emacs runs inside tmux, else Terminal.app."
     "u"  'elfeed-search-untag-all-unread)
 
   :config
-  (defun my-show-elfeed (buffer)
-    (with-current-buffer buffer
-      (setq buffer-read-only nil)
-      (goto-char (point-min))
-      (re-search-forward "\n\n")
-      (fill-individual-paragraphs (point) (point-max))
-      (setq buffer-read-only t))
-    (switch-to-buffer buffer))
-
   (defun elfeed-player ()
     "Play the podcast at elfeed podcast entry."
     (interactive)
@@ -8533,14 +8524,12 @@ A tmux pane below this one when Emacs runs inside tmux, else Terminal.app."
       (async-shell-command (concat "mpv " "'" entry-link "'") nil nil)
       (elfeed-search-untag-all-unread)))
 
-  ;; (advice-add 'elfeed-search-show-entry :after #'elfeed-show-refresh)
   (let ((opml-location (if android-p
                            "~/storage/shared/RSSFeed/feeds.opml"
                          "~/RSSFeed/feeds.opml")))
     (when (file-exists-p opml-location)
       (elfeed-load-opml opml-location))))
 
-;; Reader view via rdrview, PDF rendering via pandoc, and YouTube transcripts.
 (use-package elfeed-extras
   :straight nil
   :load-path "lisp"
@@ -8551,7 +8540,6 @@ A tmux pane below this one when Emacs runs inside tmux, else Terminal.app."
              elfeed-extras-youtube-transcript elfeed-extras-subed-play))
 
 (use-package subed
-  ;; The package lives in subed/, which the default recipe's :defaults misses.
   :straight (:host github :repo "sachac/subed" :files ("subed/*.el"))
   :defer t
   :general-config
@@ -9016,9 +9004,6 @@ Optional argument MSG First message shown in buffer."
 
 (load (expand-file-name "~/.emacs-local.el") :noerror)
 
-;; config end =======================================
-;; ==================================================
-
 ;; early-init.el turns GC off; gcmh turns it back on once startup is done, then
 ;; keeps the threshold high while I'm typing and collects when I go idle.
 ;; Settings are Doom's.
@@ -9034,3 +9019,6 @@ Optional argument MSG First message shown in buffer."
   (setq gc-cons-percentage elispm/gc-cons-percentage))
 
 (message "config loaded!")
+
+;; config end =======================================
+;; ==================================================
